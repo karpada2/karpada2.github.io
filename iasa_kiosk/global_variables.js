@@ -16,3 +16,7 @@ export function getActiveGrades() {
 export function getCustomerTypes() {
     return ["פנימיסט", "יומי", "צוות"]
 }
+
+export function referenceToUUID(reference) {
+    return String(reference).substring(String(reference).lastIndexOf("/") + 1)
+}
