@@ -697,7 +697,7 @@ export async function getDebtFromOperatingGrade(customerUUID, operatingGrade) {
 
 export async function updatePersonalDebt(customerUUID, debt) {
     const string = "CURRENT_DEBT." + globals.getOperatingGrade()
-    await firestore.updateDoc(firestore.doc(firebaseDatabase, "CUSTOMERS", customerUUID), {string: debt})
+    await firestore.updateDoc(firestore.doc(firebaseDatabase, "CUSTOMERS", customerUUID), {[string]: debt})
 }
 
 export async function updateTotalMoney(debts, bitPayments, cashPayments) {
