@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/jpeg" href="/iasa_kiosk/kiosk_favicon.jpeg">
+</head>
+
+
+<html>
+    <body>
+        <script type="module">
+            import * as databaseHandler from "./database_handling.js"
+            import * as globals from "./global_variables.js"
+            import * as encryption from "./encryption_and_security.js"
+
+            await databaseHandler.init()
+
+            var bitPayed = 0
+            var cashPayed = 0
+            var unclaimed = 0
+
+            const allCustomers = await databaseHandler.getCustomersFromGradesOriginalData(globals.getActiveGrades())
+            document.getElementById("recalculateDebtsAndEarningsButton").addEventListener("click", async () => {
+                document.getElementById("debtsRecalculationProgress").hidden = false
+                document.getElementById("debtsRecalculationProgress").textContent = "מחשב, נא לחכות..."
+                for (const uuid of Object.keys(allCustomers)) {
+                    const result = await databaseHandler.getDebtFromOperatingGrade(uuid, globals.getOperatingGrade())
+                    const totalDebt = result["purchasesDebt"] - (result["paymentsBit"] + result["paymentsCash"])
+                    bitPayed += result["paymentsBit"]
+                    cashPayed += result["paymentsCash"]
+                    unclaimed += result["purchasesDebt"]
+                    // console.log(allCustomers[uuid]["NAME"])
+                    // console.log(totalDebt)
+                    // console.log(allCustomers[uuid]["CURRENT_DEBT"][globals.getOperatingGrade()])
+                    // console.log("")
+                    await databaseHandler.updatePersonalDebt(uuid, totalDebt)
+                }
+
+                // console.log(unclaimed)
+                // console.log(bitPayed)
+                // console.log(cashPayed)
+                // console.log("total")
+                // console.log(unclaimed - (bitPayed + cashPayed))
+                await databaseHandler.updateTotalMoney(unclaimed, bitPayed, cashPayed)
+                document.getElementById("debtsRecalculationProgress").textContent = "סיימתי!"
+                setTimeout(() => {
+                    document.getElementById("debtsRecalculationProgress").hidden = true
+                }, 7500)
+            })
+        </script>
+        <div>
+            <button id="recalculateDebtsAndEarningsButton">חשב מחדש רווחים וחובות</button>
+            <p id="debtsRecalculationProgress" hidden></p><br>
+        </div>
+    </body>
+</html>

@@ -589,3 +589,129 @@ export async function deletePurchasesBatch(purchasesIDs) {
 
     await batch.commit()
 }
+
+export async function getItemPriceAtTime(itemReference, timestamp) {
+    const collection = firestore.collection(firebaseDatabase, "ITEMS", globals.referenceToUUID(itemReference), "PRICE_HISTORY")
+    const snapshot = await firestore.getDocs(firestore.query(collection, firestore.orderBy("TIMESTAMP", "desc"), firestore.where("TIMESTAMP", "<=", timestamp), firestore.limit(1)))
+
+    var price = 0
+    snapshot.forEach((doc) => {
+        price = doc.data()["PRICE"]
+    })
+    return price
+}
+
+export async function getDebtFromOperatingGrade(customerUUID, operatingGrade) {
+    const collectionPurchases = firestore.collection(firebaseDatabase, "PURCHASES")
+    const collectionPayments = firestore.collection(firebaseDatabase, "PAYMENTS")
+    const whereStatement = firestore.and(firestore.where("CUSTOMER", "==", customerUUID), firestore.where("OPERATING_GRADE", "==", operatingGrade))
+    const [snapshotPurchases, snapshotPaymentsBit, snapshotPaymentsCash] = await Promise.all([
+            firestore.getAggregateFromServer(firestore.query(collectionPurchases, whereStatement), {
+                totalPurchases: firestore.sum("PRICE")
+            }), 
+            firestore.getAggregateFromServer(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "ביט"))), {
+                totalBit: firestore.sum("PAYMENT_SIZE")
+            }),
+            firestore.getAggregateFromServer(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "מזומן"))), {
+                totalCash: firestore.sum("PAYMENT_SIZE")
+            }),
+        ])
+
+    const result = {
+        "purchasesDebt": snapshotPurchases.data().totalPurchases,
+        "paymentsBit": snapshotPaymentsBit.data().totalBit,
+        "paymentsCash": snapshotPaymentsCash.data().totalCash,
+    }
+
+    // console.log(result["purchasesDebt"])
+    // console.log(result["paymentsBit"])
+    // console.log(result["paymentsCash"])
+
+    var flag = false
+
+    if (!result["purchasesDebt"] && result["purchasesDebt"] != 0) {
+        flag = true
+        // console.log(result["purchasesDebt"])
+        // console.log("problem purchase")
+        const purchases = await firestore.getDocs(firestore.query(collectionPurchases, firestore.and(whereStatement, firestore.where("PRICE", "==", NaN))))
+        for (const doc of purchases.docs) {
+            const newAmount = doc.data()["AMOUNT"] || 1
+            if (!doc.data()["PRICE"]) {
+                // console.log(doc.data()["ITEM"].path)
+                // console.log(globals.referenceToUUID(doc.data()["ITEM"].path))
+                // console.log(doc.data()["TIMESTAMP"])
+                // console.log(await getItemPriceAtTime(doc.data()["ITEM"].path, doc.data()["TIMESTAMP"]))
+                // console.log(newAmount)
+            }
+            await firestore.updateDoc(firestore.doc(firebaseDatabase, "PURCHASES", doc.id), {
+                "AMOUNT": newAmount,
+                "PRICE": newAmount * await getItemPriceAtTime(doc.data()["ITEM"].path, doc.data()["TIMESTAMP"])
+            })
+        }
+    }
+    if (!result["paymentsBit"] && result["paymentsBit"] != 0) {
+        flag = true
+        // console.log(result["paymentsBit"])
+        // console.log("problem bit")
+        const payments = await firestore.getDocs(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "ביט"), firestore.where("PAYMENT_SIZE", "==", NaN))))
+        for (const doc of payments.docs) {
+            await firestore.updateDoc(firestore.doc(firebaseDatabase, "PAYMENTS", doc.id), {
+                "PAYMENT_SIZE": 0
+            })
+        }
+    }
+    if (!result["paymentsCash"] && result["paymentsCash"] != 0) {
+        flag = true
+        // console.log(result["paymentsCash"])
+        // console.log("problem cash")
+        const payments = await firestore.getDocs(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "מזומן"), firestore.where("PAYMENT_SIZE", "==", NaN))))
+        for (const doc of payments.docs) {
+            await firestore.updateDoc(firestore.doc(firebaseDatabase, "PAYMENTS", doc.id), {
+                "PAYMENT_SIZE": 0
+            })
+        }
+    }
+
+    if (flag) {
+        return result
+    }
+
+    const [snapshotPurchasesNew, snapshotPaymentsBitNew, snapshotPaymentsCashNew] = await Promise.all([
+            firestore.getAggregateFromServer(firestore.query(collectionPurchases, whereStatement), {
+                totalPurchases: firestore.sum("PRICE")
+            }), 
+            firestore.getAggregateFromServer(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "ביט"))), {
+                totalBit: firestore.sum("PAYMENT_SIZE")
+            }),
+            firestore.getAggregateFromServer(firestore.query(collectionPayments, firestore.and(whereStatement, firestore.where("METHOD", "==", "מזומן"))), {
+                totalCash: firestore.sum("PAYMENT_SIZE")
+            }),
+        ])
+
+    return {
+        "purchasesDebt": snapshotPurchasesNew.data().totalPurchases,
+        "paymentsBit": snapshotPaymentsBitNew.data().totalBit,
+        "paymentsCash": snapshotPaymentsCashNew.data().totalCash,
+    }
+}
+
+export async function updatePersonalDebt(customerUUID, debt) {
+    const string = "CURRENT_DEBT." + globals.getOperatingGrade()
+    await firestore.updateDoc(firestore.doc(firebaseDatabase, "CUSTOMERS", customerUUID), {string: debt})
+}
+
+export async function updateTotalMoney(debts, bitPayments, cashPayments) {
+    await firestore.updateDoc(
+        firestore.doc(firebaseDatabase, "MONEY_INFO", "INFO"), {
+            ["CLAIMED_REVENUE." + globals.getOperatingGrade() + "." + "מזומן"]: cashPayments,
+            ["CLAIMED_REVENUE." + globals.getOperatingGrade() + "." + "ביט"]: bitPayments,
+            ["UNCLAIMED_DEBTS." + globals.getOperatingGrade()]: debts - (cashPayments + bitPayments)
+        }
+    )
+}
+
+
+export async function tempRemoveMe() {
+    await firestore.updateDoc(firestore.doc(firebaseDatabase, "PURCHASES", "f5725319-2d9e-4cba-ac56-c20e351ee29f"), {"PRICE": NaN})
+    await firestore.updateDoc(firestore.doc(firebaseDatabase, "PAYMENTS", "fff35658-f935-4cfa-9e73-ffbc752b594c"), {"PAYMENT_SIZE": NaN})
+}

@@ -24,6 +24,11 @@ export const webPageData = {
         "enabled": true,
         "displayName": "הצגת נתונים כוללים"
     },
+    "recalculators.html": {
+        "access": ["admin"],
+        "enabled": true,
+        "displayName": "חישובים מחדש"
+    },
     "sensitive_changes.html": {
         "access": ["admin"],
         "enabled": true,
